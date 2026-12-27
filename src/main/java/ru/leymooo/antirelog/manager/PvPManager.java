@@ -1,5 +1,6 @@
 package ru.leymooo.antirelog.manager;
 
+import com.comphenix.protocol.PacketType;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.command.Command;
@@ -13,6 +14,7 @@ import ru.leymooo.antirelog.event.PvpPreStartEvent.PvPStatus;
 import ru.leymooo.antirelog.event.PvpStartedEvent;
 import ru.leymooo.antirelog.event.PvpStoppedEvent;
 import ru.leymooo.antirelog.event.PvpTimeUpdateEvent;
+import ru.leymooo.antirelog.event.duel.DuelPvpStoppedEvent;
 import ru.leymooo.antirelog.util.ActionBar;
 import ru.leymooo.antirelog.util.CommandMapUtils;
 import ru.leymooo.antirelog.util.Utils;
@@ -29,9 +31,11 @@ public class PvPManager {
     private final Antirelog plugin;
     private final Map<Player, Integer> pvpMap = new HashMap<>();
     private final Map<Player, Integer> silentPvpMap = new HashMap<>();
+    private final Map<Player, Integer> duelsPvpMap = new HashMap<>();
     private final PowerUpsManager powerUpsManager;
     private final BossbarManager bossbarManager;
     private final Set<String> whiteListedCommands = new HashSet<>();
+    private final Set<Player> infinityPvp = new HashSet<>();
 
     public PvPManager(Settings settings, Antirelog plugin) {
         this.settings = settings;
@@ -59,12 +63,12 @@ public class PvPManager {
             });
         }
         plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
-            if (pvpMap.isEmpty() && silentPvpMap.isEmpty()) {
+            if (pvpMap.isEmpty() && silentPvpMap.isEmpty() && duelsPvpMap.isEmpty()) {
                 return;
             }
             iterateMap(pvpMap, false);
             iterateMap(silentPvpMap, true);
-
+            iterateDuelMap(duelsPvpMap);
         }, 20, 20);
         this.bossbarManager.createBossBars();
     }
@@ -89,8 +93,78 @@ public class PvPManager {
         }
     }
 
+    private void iterateDuelMap(Map<Player, Integer> map) {
+
+        if (map.isEmpty()) return;
+
+        List<Player> playersInPvp = new ArrayList<>(map.keySet());
+        for (Player player : playersInPvp) {
+
+            int currentTime = duelsPvpMap.getOrDefault(player, 0);
+            int timeRemaining = currentTime - 1;
+
+            if (timeRemaining <= 0) {
+                stopDuelPvP(player);
+            } else {
+                updateDuelPvpMode(player, timeRemaining);
+            }
+
+        }
+
+    }
+
+    /*
+     * Infinity pvp start
+     */
+
+    public void startInfinityPvp(Player player) {
+        this.infinityPvp.add(player);
+        this.bossbarManager.setInfinityBossBar(player);
+    }
+
+    public void stopInfinityPvp(Player player) {
+        this.infinityPvp.remove(player);
+        this.bossbarManager.clearBossbar(player);
+    }
+
+    public boolean isInInfinityPvp(Player player) {
+        return this.infinityPvp.contains(player);
+    }
+
+    /*
+     * Infinity pvp end
+     */
+
+    /*
+     * Duels pvp start
+     */
+
+    public void startDuelsPvp(Player player) {
+        updateDuelPvpMode(player, settings.getDuelsPvpTime());
+    }
+
+    private void updateDuelPvpMode(Player player, int newTime) {
+
+        duelsPvpMap.put(player, newTime);
+        bossbarManager.setDuelsBossBar(player, newTime);
+
+        String actionBar = settings.getMessages().getInPvpActionbar();
+        if (!actionBar.isEmpty()) {
+            sendActionBar(player, Utils.color(Utils.replaceTime(actionBar, newTime)));
+        }
+
+        if (settings.isDisablePowerups()) {
+            powerUpsManager.disablePowerUps(player);
+        }
+
+    }
+
+    /*
+     * Duels pvp end
+     */
+
     public boolean isInPvP(Player player) {
-        return pvpMap.containsKey(player);
+        return pvpMap.containsKey(player) || infinityPvp.contains(player) || duelsPvpMap.containsKey(player);
     }
 
     public boolean isInSilentPvP(Player player) {
@@ -101,11 +175,30 @@ public class PvPManager {
         return pvpMap.getOrDefault(player, 0);
     }
 
+    public int getTimeRemainingInDuelsPvp(Player player) {
+        return duelsPvpMap.getOrDefault(player, -1);
+    }
+
     public int getTimeRemainingInPvPSilent(Player player) {
         return silentPvpMap.getOrDefault(player, 0);
     }
 
     public void playerDamagedByPlayer(Player attacker, Player defender) {
+
+        // Обновляем режим PVP для игроков в дуэлях отдельно
+        if (duelsPvpMap.containsKey(attacker) && duelsPvpMap.containsKey(defender)) {
+            updateDuelPvpMode(attacker, settings.getDuelsPvpTime());
+            updateDuelPvpMode(defender, settings.getDuelsPvpTime());
+            return;
+        }
+
+        // Игнорируем игроков в вечном пвп
+        if (infinityPvp.contains(attacker) || infinityPvp.contains(defender)) return;
+
+        if (defender.hasMetadata("checkhack")) {
+            return;
+        }
+
         if (defender != attacker && attacker != null && defender != null && (attacker.getWorld() == defender.getWorld())) {
             if (defender.getGameMode() == GameMode.CREATIVE) { //i dont have time to determite, why some events is called when defender in creative
                 return;
@@ -120,6 +213,7 @@ public class PvPManager {
             }
             tryStartPvP(attacker, defender);
         }
+
     }
 
     private void tryStartPvP(Player attacker, Player defender) {
@@ -186,8 +280,16 @@ public class PvPManager {
 
     }
 
+    public void startPvp(Player player, boolean bypassed, boolean attacker) {
 
-    private void startPvp(Player player, boolean bypassed, boolean attacker) {
+        // Игнорируем начало пвп, если игрок находится в PVP дуэлей
+        if (duelsPvpMap.containsKey(player)) {
+            updateDuelPvpMode(player, settings.getDuelsPvpTime());
+            return;
+        }
+
+        if (infinityPvp.contains(player) && !bypassed && !attacker) return;
+
         if (!bypassed) {
             String message = Utils.color(settings.getMessages().getPvpStarted());
             if (!message.isEmpty()) {
@@ -200,6 +302,7 @@ public class PvPManager {
         }
         updatePvpMode(player, bypassed, settings.getPvpTime());
         player.setNoDamageTicks(0);
+
     }
 
     private void updatePvpMode(Player player, boolean bypassed, int newTime) {
@@ -262,11 +365,29 @@ public class PvPManager {
         }
     }
 
+    public void stopDuelPvP(Player player) {
+        duelsPvpMap.remove(player);
+        bossbarManager.clearDuelsBossBar(player);
+        Bukkit.getPluginManager().callEvent(new DuelPvpStoppedEvent(player, false));
+    }
+
+    public void stopDuelPvPForce(Player player) {
+        duelsPvpMap.remove(player);
+        bossbarManager.clearDuelsBossBar(player);
+        Bukkit.getPluginManager().callEvent(new DuelPvpStoppedEvent(player, true));
+    }
+
     public void stopPvPSilent(Player player) {
+
+        if (isInInfinityPvp(player)) {
+            stopInfinityPvp(player);
+        }
+
         pvpMap.remove(player);
         bossbarManager.clearBossbar(player);
         silentPvpMap.remove(player);
         Bukkit.getPluginManager().callEvent(new PvpStoppedEvent(player));
+
     }
 
     public boolean isCommandWhiteListed(String command) {

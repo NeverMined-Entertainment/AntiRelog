@@ -13,7 +13,9 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.potion.PotionEffectType;
 import ru.leymooo.antirelog.config.Settings;
 import ru.leymooo.antirelog.event.PvpStartedEvent;
 import ru.leymooo.antirelog.event.PvpStoppedEvent;
@@ -75,6 +77,10 @@ public class CooldownListener implements Listener {
 
         long cooldownTime = 0;
 
+        if (isHealthPotion(consumeItem)) {
+            cooldownType = CooldownType.HEALTH_POTION;
+            cooldownTime = settings.getHealthPotionCooldown();
+        }
         if (isChorus(consumeItem)) {
             cooldownType = CooldownType.CHORUS;
             cooldownTime = settings.getСhorusCooldown();
@@ -172,6 +178,20 @@ public class CooldownListener implements Listener {
         cooldownManager.removedFromPvp(event.getPlayer());
     }
 
+    private boolean isHealthPotion(ItemStack itemStack) {
+
+        if (!itemStack.hasItemMeta() || itemStack.getType() != Material.POTION) return false;
+        if (!(itemStack.getItemMeta() instanceof PotionMeta meta)) return false;
+
+        if (meta.getBasePotionData().getType().getEffectType() == PotionEffectType.HEAL) {
+            return true;
+        }
+
+        return meta.getCustomEffects().stream()
+                .anyMatch(effect -> effect.getType() == PotionEffectType.HEAL);
+
+    }
+
     private boolean isChorus(ItemStack itemStack) {
         return VersionUtils.isVersion(9) && itemStack.getType() == Material.CHORUS_FRUIT;
     }
@@ -212,6 +232,7 @@ public class CooldownListener implements Listener {
             int remainingInt = (int) TimeUnit.MILLISECONDS.toSeconds(remaining);
             String message = cooldownType == CooldownType.TOTEM ? settings.getMessages().getTotemCooldown() :
                     settings.getMessages().getItemCooldown();
+            if (cooldownType == CooldownType.HEALTH_POTION) message = settings.getMessages().getHealthPotionCooldown();
             if (!message.isEmpty()) {
                 player.sendMessage(Utils.color(Utils.replaceTime(message.replace("%time%",
                         Math.round(remaining / 1000) + ""), remainingInt)));
@@ -222,6 +243,7 @@ public class CooldownListener implements Listener {
     }
 
     private void addItemCooldownIfNeeded(Player player, CooldownType cooldownType) {
+        if (cooldownType == CooldownType.HEALTH_POTION) return;
         if (pvpManager.isPvPModeEnabled()) {
             if (pvpManager.isInPvP(player)) {
                 cooldownManager.addItemCooldown(player, cooldownType, cooldownType.getCooldown(settings) * 1000);

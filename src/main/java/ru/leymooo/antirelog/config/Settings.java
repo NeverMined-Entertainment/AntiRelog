@@ -16,6 +16,14 @@ public class Settings extends Configuration {
     private String configVersion = "1.7";
     private Messages messages = new Messages();
 
+    @Comment("Запрещает надевать и использовать элитру в режиме пвп")
+    @Key("disable-elytra")
+    private boolean disableElytra = false;
+
+    @Comment("Запрещает ставить паутину в режиме пвп")
+    @Key("disable-cobweb")
+    private boolean disableCobweb = false;
+
     @Comment("Кулдавн для обычных золотых яблок во время пвп.")
     @Key("golden-apple-cooldown")
     private int goldenAppleCooldown = 30;
@@ -35,6 +43,9 @@ public class Settings extends Configuration {
     @Key("chorus-cooldown")
     private int сhorusCooldown = 7;
 
+    @Comment("Куладавн для зелий исцеления (0 - выключает кд)")
+    private int healthPotionCooldown = 20;
+
     @Comment({"Кулдавн для фейверков во время пвп. (чтобы не убегали на элитрах)", "Значение 0 отключает кулдаун; -1 отключает использование во время пвп"})
     @Key("firework-cooldown")
     private int fireworkCooldown = 60;
@@ -48,9 +59,21 @@ public class Settings extends Configuration {
     @Key("pvp-time")
     private int pvpTime = 12;
 
+    @Comment("Длительность пвп в дуэлях")
+    @Key("duels-pvp-time")
+    private int duelsPvpTime = 90;
+
     @Comment("Отключить ли возможность писать команды в пвп?")
     @Key("disable-commands-in-pvp")
     private boolean disableCommandsInPvp = true;
+
+    @Comment("Отключить ли возможность садиться на энтити в пвп?")
+    @Key("disable-mount-in-pvp")
+    private boolean disableMountInPvp = true;
+
+    @Comment("Отключить ли возможность, что перка остается в воде и багается (1.16.5)?")
+    @Key("disable-pearl-bug")
+    private boolean disablePearlBug = true;
 
     @Comment({"Команды которые можно писать во время пвп", "Команды писать без '/' (кол-во '/' - 1)", "Плагин будет пытаться сам " +
             "определить алисы для команд (msg,tell,m), но для некоторых команд возможно придется самому прописать алиасы",
@@ -135,6 +158,18 @@ public class Settings extends Configuration {
     @Ignore
     private Set<String> disabledWorldsSet;
 
+    @Comment("Возможность переключения режима боя")
+    @Key("swap-pvp-mode")
+    private boolean swapPvpMode = false;
+
+    @Comment("Возможность открывать эндер-сундуки в режиме боя")
+    @Key("open-ender-chest")
+    private boolean openEnderChest = false;
+
+    @Comment("Задержка на использование пузырьков опыта в кт (в тиках) (Значение меньше 0, чтобы выключить)")
+    @Key("exp-bottle-cooldown")
+    private int expBottleCooldown = 0;
+
     @Override
     public void loaded() {
         this.ignoredWgRegionsSet = ignoredWgRegions.stream().map(String::toLowerCase).collect(Collectors.toSet());
@@ -147,6 +182,14 @@ public class Settings extends Configuration {
 
     public Messages getMessages() {
         return messages;
+    }
+
+    public boolean isDisableElytra() {
+        return disableElytra;
+    }
+
+    public boolean isDisableCobweb() {
+        return disableCobweb;
     }
 
     public int getGoldenAppleCooldown() {
@@ -173,12 +216,32 @@ public class Settings extends Configuration {
         return totemCooldown;
     }
 
+    public int getHealthPotionCooldown() {
+        return healthPotionCooldown;
+    }
+
     public int getPvpTime() {
         return pvpTime;
     }
 
+    public int getDuelsPvpTime() {
+        return duelsPvpTime;
+    }
+
+    public boolean isSwapPvpMode() {
+        return this.swapPvpMode;
+    }
+
     public boolean isDisableCommandsInPvp() {
         return disableCommandsInPvp;
+    }
+
+    public boolean isDisableMountInPvp() {
+        return disableMountInPvp;
+    }
+
+    public boolean isDisablePearlBug() {
+        return disablePearlBug;
     }
 
     public boolean isCancelInteractWithEntities() {
@@ -253,6 +316,14 @@ public class Settings extends Configuration {
         return disabledWorldsSet;
     }
 
+    public boolean isOpenEnderChest() {
+        return openEnderChest;
+    }
+
+    public int getExpBottleCooldown() {
+        return expBottleCooldown;
+    }
+
     @Override
     public String toString() {
         return "Settings{" +
@@ -286,4 +357,6 @@ public class Settings extends Configuration {
                 ", disabledWorlds=" + disabledWorlds +
                 '}';
     }
+
+
 }

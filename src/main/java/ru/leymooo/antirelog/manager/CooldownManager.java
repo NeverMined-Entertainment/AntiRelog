@@ -127,6 +127,7 @@ public class CooldownManager {
     }
 
     public enum CooldownType {
+        HEALTH_POTION(Material.POTION, Settings::getHealthPotionCooldown),
         GOLDEN_APPLE(Material.GOLDEN_APPLE, Settings::getGoldenAppleCooldown),
         ENC_GOLDEN_APPLE(VersionUtils.isVersion(13) ? Material.ENCHANTED_GOLDEN_APPLE : Material.GOLDEN_APPLE, Settings::getEnchantedGoldenAppleCooldown),
         ENDER_PEARL(Material.ENDER_PEARL, Settings::getEnderPearlCooldown),

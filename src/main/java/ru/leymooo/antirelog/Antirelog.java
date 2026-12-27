@@ -3,16 +3,15 @@ package ru.leymooo.antirelog;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.codemc.worldguardwrapper.WorldGuardWrapper;
 import ru.leymooo.annotatedyaml.Configuration;
 import ru.leymooo.annotatedyaml.ConfigurationProvider;
 import ru.leymooo.annotatedyaml.provider.BukkitConfigurationProvider;
+import ru.leymooo.antirelog.command.InfinityRelogCommand;
 import ru.leymooo.antirelog.config.Settings;
-import ru.leymooo.antirelog.listeners.CooldownListener;
-import ru.leymooo.antirelog.listeners.EssentialsTeleportListener;
-import ru.leymooo.antirelog.listeners.PvPListener;
-import ru.leymooo.antirelog.listeners.WorldGuardListener;
+import ru.leymooo.antirelog.listeners.*;
 import ru.leymooo.antirelog.manager.BossbarManager;
 import ru.leymooo.antirelog.manager.CooldownManager;
 import ru.leymooo.antirelog.manager.PowerUpsManager;
@@ -21,11 +20,13 @@ import ru.leymooo.antirelog.util.ProtocolLibUtils;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.logging.Level;
@@ -33,11 +34,14 @@ import java.util.stream.Stream;
 import ru.leymooo.antirelog.util.VersionUtils;
 
 public class Antirelog extends JavaPlugin {
+
     private Settings settings;
     private PvPManager pvpManager;
     private CooldownManager cooldownManager;
     private boolean protocolLib;
     private boolean worldguard;
+
+    public static List<Player> enabledPvp = new ArrayList<>();
 
     @Override
     public void onEnable() {
@@ -50,6 +54,14 @@ public class Antirelog extends JavaPlugin {
         }
         getServer().getPluginManager().registerEvents(new PvPListener(this, pvpManager, settings), this);
         getServer().getPluginManager().registerEvents(new CooldownListener(this, cooldownManager, pvpManager, settings), this);
+
+        if (this.settings.isSwapPvpMode()) {
+            this.getCommand("pvp").setExecutor(new SwapPvpCommand());
+            new SwapPvpPlaceholder().register();
+        }
+
+        getCommand("infinity-relog").setExecutor(new InfinityRelogCommand(pvpManager));
+
     }
 
     @Override
@@ -59,7 +71,44 @@ public class Antirelog extends JavaPlugin {
             sender.sendMessage("§aReloaded");
             getLogger().info(settings.toString());
         }
+
+        if (args.length > 0 && args[0].equalsIgnoreCase("avgping") && sender.hasPermission("antirelog.avgping"))
+        {
+            sender.sendMessage("§aСредний пинг всех игроков на данном сервере - §e" + getAveragePing() + "ms");
+        }
+
+        if (args.length == 2 && args[0].equalsIgnoreCase("reset") && sender.hasPermission("antirelog.reset"))
+        {
+            Player player = Bukkit.getPlayerExact(args[1]);
+            if (player != null && player.isOnline()) {
+                this.pvpManager.stopPvPSilent(player);
+            }
+        }
         return true;
+    }
+
+    public static int getAveragePing()
+    {
+        int sum = 0;
+
+        for (Player player : Bukkit.getOnlinePlayers())
+        {
+            sum += getPingPlayer(player);
+        }
+
+        return sum / Bukkit.getOnlinePlayers().size();
+    }
+
+    public static int getPingPlayer(Player player)
+    {
+        try {
+            Object entityPlayer = player.getClass().getMethod("getHandle").invoke(player);
+            return (int) entityPlayer.getClass().getField("ping").get(entityPlayer);
+        } catch (IllegalAccessException | IllegalArgumentException | InvocationTargetException | NoSuchMethodException | SecurityException | NoSuchFieldException e) {
+            e.printStackTrace();
+        }
+
+        return -1;
     }
 
     private void loadConfig() {
@@ -187,9 +236,18 @@ public class Antirelog extends JavaPlugin {
             Bukkit.getPluginManager().registerEvents(new WorldGuardListener(settings, pvpManager), this);
             worldguard = true;
         }
+
+        if (Bukkit.getPluginManager().isPluginEnabled("Duels")) {
+            try {
+                Class.forName("me.realized.duels.api.event.request.RequestAcceptEvent");
+                Bukkit.getPluginManager().registerEvents(new DuelListener(pvpManager), this);
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
+
         try {
             Class.forName("net.ess3.api.events.teleport.PreTeleportEvent");
-            Bukkit.getPluginManager().registerEvents(new EssentialsTeleportListener(pvpManager, settings), this);
+            Bukkit.getPluginManager().registerEvents(new EssentialsListener(pvpManager, settings), this);
         } catch (ClassNotFoundException e) {
         }
         protocolLib = Bukkit.getPluginManager().isPluginEnabled("ProtocolLib") && VersionUtils.isVersion(9);

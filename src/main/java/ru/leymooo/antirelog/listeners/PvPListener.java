@@ -1,19 +1,32 @@
 package ru.leymooo.antirelog.listeners;
 
+import com.comphenix.protocol.PacketType;
+import com.destroystokyo.paper.event.player.PlayerElytraBoostEvent;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
+import org.bukkit.Material;
 import org.bukkit.entity.*;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.*;
+import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.metadata.FixedMetadataValue;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Vector;
+import org.spigotmc.event.entity.EntityMountEvent;
+import ru.leymooo.antirelog.Antirelog;
 import ru.leymooo.antirelog.config.Messages;
 import ru.leymooo.antirelog.config.Settings;
 import ru.leymooo.antirelog.manager.PvPManager;
@@ -21,6 +34,7 @@ import ru.leymooo.antirelog.util.Utils;
 import ru.leymooo.antirelog.util.VersionUtils;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,13 +42,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class PvPListener implements Listener {
 
     private final static String META_KEY = "ar-f-shooter";
+    private final static List<String> LITE_BAN_COMMANDS = List.of("ban", "lban", "kick", "lkick", "ipban", "lipban", "banip", "ban-ip", "tempipban", "tempbanip", "iptempban", "tempban", "ltempban", "tban", "tmpban", "checkhack");
 
     private final Plugin plugin;
     private final PvPManager pvpManager;
     private final Messages messages;
     private final Settings settings;
     private final Map<Player, AtomicInteger> allowedTeleports = new HashMap<>();
-
 
     public PvPListener(Plugin plugin, PvPManager pvpManager, Settings settings) {
         this.plugin = plugin;
@@ -44,7 +58,187 @@ public class PvPListener implements Listener {
         plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
             allowedTeleports.values().forEach(ai -> ai.set(ai.get() + 1));
             allowedTeleports.values().removeIf(ai -> ai.get() >= 5);
-        }, 1l, 1l);
+        }, 1L, 1L);
+    }
+
+    /*@EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    private void onExpBottle(ExpBottleEvent event) {
+
+        if (settings.getExpBottleCooldown() <= 0) return;
+
+        if (event.getEntity().getShooter() == null) return;
+        if (!(event.getEntity().getShooter() instanceof Player player)) return;
+
+        player.setCooldown(Material.EXPERIENCE_BOTTLE, settings.getExpBottleCooldown());
+
+    } */
+
+    @EventHandler
+    private void onElytra(PlayerMoveEvent event) {
+
+        if (!event.getTo().getWorld().equals(event.getFrom().getWorld())
+                || event.getFrom().distance(event.getTo()) < 0.1) return;
+
+        Player player = event.getPlayer();
+        if (!settings.isDisableElytra() || !pvpManager.isInPvP(player)) return;
+
+        if (player.isGliding())
+            player.setGliding(false);
+
+    }
+
+    @EventHandler
+    private void onGlide(EntityToggleGlideEvent event) {
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (!settings.isDisableElytra() || !pvpManager.isInPvP(player)) return;
+        if (event.isGliding()) event.setCancelled(true);
+    }
+
+    @EventHandler
+    private void onDrag(InventoryDragEvent event) {
+
+        if (event.getOldCursor().getType() != Material.ELYTRA || event.getRawSlots().isEmpty()) return;
+        if (!event.getRawSlots().contains(6)) return;
+
+        Player player = (Player) event.getWhoClicked();
+        if (!settings.isDisableElytra() || !pvpManager.isInPvP(player)) return;
+
+        event.setResult(Event.Result.DENY);
+        player.sendMessage(settings.getMessages().getElytraDisabled()
+                .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+        event.setCancelled(true);
+
+    }
+
+    @EventHandler
+    private void onClick(InventoryClickEvent event) {
+
+        if (event.getClickedInventory() == null
+                || event.getClickedInventory().getType() != InventoryType.PLAYER
+                || event.getSlot() < 0)
+            return;
+
+        Player player = (Player) event.getWhoClicked();
+        if (!settings.isDisableElytra() || !pvpManager.isInPvP(player)) return;
+
+        int slot = event.getSlot();
+        ClickType type = event.getClick();
+
+        if (slot != 38
+                && (type == ClickType.SHIFT_LEFT || type == ClickType.SHIFT_RIGHT)
+                && event.getCurrentItem() != null
+                && event.getCurrentItem().getType() == Material.ELYTRA
+                && event.getClickedInventory().getItem(38) == null) {
+            player.sendMessage(settings.getMessages().getElytraDisabled()
+                    .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+            event.setCancelled(true);
+            return;
+        }
+
+        if (slot != 38) return;
+
+        if ((type == ClickType.LEFT || type == ClickType.RIGHT)
+                && event.getCursor() != null
+                && event.getCursor().getType() == Material.ELYTRA) {
+            player.sendMessage(settings.getMessages().getElytraDisabled()
+                    .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+            event.setCancelled(true);
+            return;
+        }
+
+        if (type == ClickType.SWAP_OFFHAND
+                && event.getClickedInventory().getItem(40) != null
+                && event.getClickedInventory().getItem(40).getType() == Material.ELYTRA) {
+            player.sendMessage(settings.getMessages().getElytraDisabled()
+                    .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+            event.setCancelled(true);
+            return;
+        }
+
+        if (type == ClickType.NUMBER_KEY
+                && event.getClickedInventory().getItem(event.getHotbarButton()) != null
+                && event.getClickedInventory().getItem(event.getHotbarButton()).getType() == Material.ELYTRA) {
+            player.sendMessage(settings.getMessages().getElytraDisabled()
+                    .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+            event.setCancelled(true);
+            return;
+        }
+
+    }
+
+    @EventHandler
+    private void onInteractElytra(PlayerInteractEvent event) {
+
+        if (event.useItemInHand().equals(Event.Result.DENY)
+                || event.getAction() == Action.PHYSICAL) return;
+
+        Player player = event.getPlayer();
+        if (!settings.isDisableElytra() || !pvpManager.isInPvP(player)) return;
+
+        ItemStack current = event.getPlayer().getInventory().getChestplate();
+        if (current != null && current.getType() != Material.AIR) return;
+
+        if (event.getItem() != null && event.getItem().getType() == Material.ELYTRA) {
+            player.sendMessage(settings.getMessages().getElytraDisabled()
+                    .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+            event.setCancelled(true);
+        }
+
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    private void onPlace(BlockPlaceEvent event) {
+        if (event.getBlockPlaced().getType() != Material.COBWEB) return;
+        if (settings.isDisableCobweb() && pvpManager.isInPvP(event.getPlayer()))
+            event.setCancelled(true);
+    }
+
+    @EventHandler
+    private void onExpBottle(PlayerInteractEvent event) {
+
+        if (settings.getExpBottleCooldown() <= 0 || !pvpManager.isInPvP(event.getPlayer())) return;
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK && event.getAction() != Action.RIGHT_CLICK_AIR) return;
+        if (event.getItem() == null || event.getItem().getType() != Material.EXPERIENCE_BOTTLE) return;
+
+        if (event.getPlayer().getCooldown(Material.EXPERIENCE_BOTTLE) > 0) {
+            event.setCancelled(true);
+            return;
+        }
+
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            event.getPlayer().setCooldown(Material.EXPERIENCE_BOTTLE, settings.getExpBottleCooldown());
+        });
+
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    private void onInteract(PlayerInteractEvent event) {
+
+        if (event.getClickedBlock() == null || event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        if (event.getClickedBlock().getType() != Material.ENDER_CHEST) return;
+
+        Player player = event.getPlayer();
+        if (settings.isOpenEnderChest() || !this.pvpManager.isInPvP(player)) return;
+
+        event.setCancelled(true);
+        player.sendMessage(settings.getMessages().getEnderChestCantOpen()
+                .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    private void onEnderChestOpen(InventoryOpenEvent event) {
+
+        if (event.getInventory().getType() != InventoryType.ENDER_CHEST) return;
+
+        if (!(event.getPlayer() instanceof Player player)) return;
+
+        if (settings.isOpenEnderChest() || !this.pvpManager.isInPvP(player)) return;
+
+        event.setCancelled(true);
+        player.sendMessage(settings.getMessages().getEnderChestCantOpen()
+                .replace("%time%", pvpManager.getTimeRemainingInPvP(player) + ""));
+
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -52,8 +246,26 @@ public class PvPListener implements Listener {
         if (event.getEntity().getType() != EntityType.PLAYER) {
             return;
         }
+
         Player target = (Player) event.getEntity();
         Player damager = getDamager(event.getDamager());
+
+        if (damager != null) {
+            if (this.settings.isSwapPvpMode()) {
+                if (!Antirelog.enabledPvp.contains(damager)) {
+                    damager.sendMessage("§cУ вас выключен PVP-режим!");
+                    event.setCancelled(true);
+                    return;
+                }
+
+                if (!Antirelog.enabledPvp.contains(target)) {
+                    damager.sendMessage("§cДанный игрок отключил PVP-режим!");
+                    event.setCancelled(true);
+                    return;
+                }
+            }
+        }
+
         pvpManager.playerDamagedByPlayer(damager, target);
     }
 
@@ -99,6 +311,9 @@ public class PvPListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent ev) {
+        if (ev.getCause() == TeleportCause.NETHER_PORTAL || ev.getCause() == TeleportCause.END_PORTAL) {
+            return;
+        }
 
         if (settings.isDisableTeleportsInPvp() && pvpManager.isInPvP(ev.getPlayer())) {
             if (allowedTeleports.containsKey(ev.getPlayer())) { //allow all teleport in 4-5 ticks after chorus or ender pearl
@@ -121,16 +336,40 @@ public class PvPListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
+        String pCommand = e.getMessage().substring(1);
+
+        pCommand = pCommand.replaceAll("-[a-zA-Z0-9]\u0020", "");
+
+        String[] args = pCommand.split("\u0020");
+
+        if (args.length >= 2) {
+            if (LITE_BAN_COMMANDS.contains(args[0].toLowerCase())) {
+                if (pvpManager.isInPvP(Bukkit.getPlayer(args[1])) && !e.getPlayer().hasPermission("antirelog.skam")) {
+                    e.getPlayer().sendMessage("§cВы не можете этого сделать, так как данный игрок в кт!");
+
+                    e.setCancelled(true);
+
+                    return;
+                }
+            }
+        }
+
         if (settings.isDisableCommandsInPvp() && pvpManager.isInPvP(e.getPlayer())) {
+
             String command = e.getMessage().split(" ")[0].replaceFirst("/", "");
             if (pvpManager.isCommandWhiteListed(command)) {
                 return;
             }
             e.setCancelled(true);
+
             String message = Utils.color(messages.getCommandsDisabled());
             if (!message.isEmpty()) {
-                e.getPlayer().sendMessage(Utils.replaceTime(message, pvpManager.getTimeRemainingInPvP(e.getPlayer())));
+                int time = pvpManager.getTimeRemainingInDuelsPvp(e.getPlayer());
+                if (time > 0) e.getPlayer().sendMessage(Utils.replaceTime(message, time));
+                else
+                    e.getPlayer().sendMessage(Utils.replaceTime(message, pvpManager.getTimeRemainingInPvP(e.getPlayer())));
             }
+
         }
     }
 
@@ -167,7 +406,7 @@ public class PvPListener implements Listener {
     }
 
     private void kickedInPvp(Player player) {
-        if (settings.isKillOnKick()) {
+        if (settings.isKillOnKick() && Antirelog.getAveragePing() < 500) {
             player.setHealth(0);
             sendLeavedInPvpMessage(player);
         }
@@ -184,7 +423,7 @@ public class PvPListener implements Listener {
         }
         if (pvpManager.isInPvP(e.getPlayer())) {
             pvpManager.stopPvPSilent(e.getPlayer());
-            if (settings.isKillOnLeave()) {
+            if (settings.isKillOnLeave() && Antirelog.getAveragePing() < 500) {
                 sendLeavedInPvpMessage(e.getPlayer());
                 e.getPlayer().setHealth(0);
             } else {
@@ -195,6 +434,10 @@ public class PvPListener implements Listener {
         if (pvpManager.isInSilentPvP(e.getPlayer())) {
             pvpManager.stopPvPSilent(e.getPlayer());
         }
+
+        // Infinity PVP
+        // pvpManager.stopInfinityPvp(e.getPlayer());
+
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
@@ -202,7 +445,6 @@ public class PvPListener implements Listener {
         if (settings.isHideDeathMessage()) {
             e.setDeathMessage(null);
         }
-
         if (pvpManager.isInSilentPvP(e.getEntity()) || pvpManager.isInPvP(e.getEntity())) {
             pvpManager.stopPvPSilent(e.getEntity());
         }
@@ -264,4 +506,55 @@ public class PvPListener implements Listener {
         }
         return null;
     }
+
+
+    @EventHandler
+    public void onMountEvent(EntityMountEvent e) {
+        if (!settings.isDisableMountInPvp() || !(e.getEntity() instanceof Player)) {
+            return;
+        }
+
+        Player player = (Player) e.getEntity();
+
+        if (this.pvpManager.isInPvP(player)) {
+            player.sendMessage(settings.getMessages().getItemDisabledInPvp());
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onUnloadChunk(ChunkUnloadEvent e) {
+        if (!this.settings.isDisablePearlBug()) {
+            return;
+        }
+
+        for (Entity entity : e.getChunk().getEntities()) {
+            if (entity.getType() == EntityType.ENDER_PEARL) {
+                entity.remove();
+            }
+        }
+    }
+
+    @EventHandler
+    public void onThrowEvent(ProjectileLaunchEvent e) {
+        if (!this.settings.isDisablePearlBug()) {
+            return;
+        }
+
+        if (e.getEntity().getType() != EntityType.ENDER_PEARL) {
+            return;
+        }
+
+        Bukkit.getScheduler().runTaskLater(this.plugin, () -> {
+            if (e.getEntity().isValid()) {
+                e.getEntity().remove();
+            }
+        }, 20 * 10);
+    }
+
+    @EventHandler
+    public void onQuitEvent(PlayerQuitEvent e) {
+        Antirelog.enabledPvp.remove(e.getPlayer());
+    }
+
 }

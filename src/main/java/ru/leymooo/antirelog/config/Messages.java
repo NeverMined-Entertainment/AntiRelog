@@ -5,6 +5,7 @@ import ru.leymooo.annotatedyaml.ConfigurationSection;
 
 @Comment("Для того, чтобы отключить сообщение, оставьте его пустым")
 public class Messages implements ConfigurationSection {
+
     @Key("pvp-started")
     private String pvpStarted = "&bВы начали &e&lPVP&b!";
     @Key("pvp-started-title")
@@ -21,6 +22,10 @@ public class Messages implements ConfigurationSection {
     private String pvpStoppedActionbar = "&e&lPVP &aокончено, Вы снова можете использовать команды и выходить из игры!";
     @Key("in-pvp-bossbar")
     private String inPvpBossbar = "&r&lРежим &c&lPVP &r&l- &a&l%time% &r&l%formated-sec%.";
+    @Key("in-duels-pvp-bossbar")
+    private String inDuelsPvpBossbar = "&r&lРежим &c&lPVP &r&l- &a&l%time% &r&l%formated-sec%.";
+    @Key("infinity-pvp-bossbar")
+    private String infinityPvpBossbar = "&r&lРежим &c&lPVP &f&l- &aАКТИВЕН";
     @Key("in-pvp-actionbar")
     private String inPvpActionbar = "&r&lРежим &c&lPVP&r&l, не выходите из игры &a&l%time% &r&l%formated-sec%.";
     @Key("pvp-leaved")
@@ -38,6 +43,12 @@ public class Messages implements ConfigurationSection {
     @Key("pvp-started-with-powerups")
     @Comment("Данное сообщение будет появляться только тогда, когда настроена функция 'commands-on-powerups-disable'")
     private String pvpStartedWithPowerups = "&c&lВы начали пвп с включеным GM/FLY/и тд и за это получили негативный эффект";
+    @Key("ender-chest-cant-open")
+    private String enderChestCantOpen = "&b&lВы не можете открывать эндер-сундуки в &e&lPvP&b&l. &b&lПодождите &a&l%time% &b&lсекунд.";
+    @Key("health-potion-cooldown")
+    private String healthPotionCooldown = "&b&lЗелье исцеления не было использовано, т. к. было недавно использовано. Зелье будет доступно через &a&l%time% &b&lсекунд.";
+    @Key("elytra-disabled")
+    private String elytraDisabled = "&b&lВы не можете надевать элитры в &e&lPvP&b&l. Подождите &a&l%time% &b&lсекунд.";
 
     public String getPvpStarted() {
         return pvpStarted;
@@ -71,6 +82,14 @@ public class Messages implements ConfigurationSection {
         return inPvpBossbar;
     }
 
+    public String getInDuelsPvpBossbar() {
+        return inDuelsPvpBossbar;
+    }
+
+    public String getInfinityPvpBossbar() {
+        return infinityPvpBossbar;
+    }
+
     public String getInPvpActionbar() {
         return inPvpActionbar;
     }
@@ -101,6 +120,18 @@ public class Messages implements ConfigurationSection {
 
     public String getPvpStartedWithPowerups() {
         return pvpStartedWithPowerups;
+    }
+
+    public String getEnderChestCantOpen() {
+        return enderChestCantOpen;
+    }
+
+    public String getHealthPotionCooldown() {
+        return healthPotionCooldown;
+    }
+
+    public String getElytraDisabled() {
+        return elytraDisabled;
     }
 
     @Override
